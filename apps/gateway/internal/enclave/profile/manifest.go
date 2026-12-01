@@ -41,6 +41,7 @@ func ProviderEgressRoutes() []ProviderEgressRoute {
 		{Name: "minimax", Host: "api.minimax.io", Port: 443, VsockPort: 8453},
 		{Name: "typesafe", Host: "api.typesafe.ai", Port: 443, VsockPort: 8452},
 		{Name: "deepseek", Host: "api.deepseek.com", Port: 443, VsockPort: 8443},
+		{Name: "dappnode-llm", Host: "llm.dappnode.net", Port: 443, VsockPort: 8454},
 		{Name: "novita", Host: "api.novita.ai", Port: 443, VsockPort: 8446},
 		{Name: "tinfoil-inference", Host: "inference.tinfoil.sh", Port: 443, VsockPort: 8447},
 		{Name: "tinfoil-github", Host: "github-proxy.tinfoil.sh", Port: 443, VsockPort: 8448},
