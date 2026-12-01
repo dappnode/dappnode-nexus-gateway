@@ -166,7 +166,7 @@ its own. Two relays in the Gateway give it the same reach as a regular Router,
 and nothing more:
 
 - Postgres, for routing configuration, through `127.0.0.1:5432`, which the
-  Gateway relays to the parent on vsock port 8454. Queries carry router and
+  Gateway relays to the parent on vsock port 8455. Queries carry router and
   model IDs, never prompt text.
 - TypeSafe, which the Jev strategy asks to classify a request, through an HTTP
   CONNECT proxy on `127.0.0.1:3128` that opens tunnels to `api.typesafe.ai:443`

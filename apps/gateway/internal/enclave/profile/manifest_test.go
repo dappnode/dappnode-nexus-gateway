@@ -98,3 +98,24 @@ func setTestBuildValues() func() {
 		KMSKeyARN = previousKMSKeyARN
 	}
 }
+
+// Every vsock port the enclave dials on the parent must be distinct: two
+// routes on one port would send one destination's traffic to the other's
+// proxy. A merge can introduce a clash without any textual conflict. (Ports
+// the enclave listens on, such as GatewayPort, are on the enclave's own CID.)
+func TestParentVsockPortsAreDistinct(t *testing.T) {
+	owners := map[uint32]string{
+		KMSVsockPort:      "kms",
+		MeteringVsockPort: "metering",
+	}
+	add := func(port uint32, name string) {
+		if other, ok := owners[port]; ok {
+			t.Fatalf("vsock port %d is used by both %s and %s", port, other, name)
+		}
+		owners[port] = name
+	}
+	add(DatabaseVsockPort, "database")
+	for _, route := range ProviderEgressRoutes() {
+		add(route.VsockPort, "provider "+route.Name)
+	}
+}

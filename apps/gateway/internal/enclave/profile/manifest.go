@@ -17,7 +17,7 @@ const (
 	// DatabaseVsockPort carries the in-enclave Router's Postgres connection to
 	// the parent, which relays it to the Nexus database. The Router only reads
 	// routing configuration over it; prompts never cross it.
-	DatabaseVsockPort = 8454
+	DatabaseVsockPort = 8455
 	// MetricsVsockPort serves Prometheus metrics to the parent, which forwards
 	// them to the scraper. The parent connects in, so this adds no way out of
 	// the enclave. Metrics carry model, provider and error labels, never
