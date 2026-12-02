@@ -144,11 +144,8 @@ func addRouteDeclaration(object, declaration []byte) ([]byte, error) {
 	if len(bytes.TrimSpace(body[1:])) == 0 {
 		separator = ""
 	}
-	out := make([]byte, 0, len(trimmed)+len(declaration)+len(domain.RouteDeclarationField)+5)
-	out = append(out, body...)
-	out = append(out, separator+`"`+domain.RouteDeclarationField+`":`...)
-	out = append(out, declaration...)
-	return append(out, '}'), nil
+	field := []byte(separator + `"` + domain.RouteDeclarationField + `":`)
+	return bytes.Join([][]byte{body, field, declaration, []byte("}")}, nil), nil
 }
 
 // hasTopLevelKey reports whether a JSON object has key at its top level,
