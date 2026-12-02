@@ -200,9 +200,11 @@ func (h *ConfidentialChatCompletionsHandler) handleDecrypted(w http.ResponseWrit
 	// The downstream handler rechecks authentication and remains responsible for
 	// OpenAI validation, generation, and streaming. Only replace the
 	// decrypted envelope with its exact nested OpenAI request object.
+	ctx := domain.WithRouteDeclaration(r.Context(), envelope.RequestID)
 	if envelope.RequireAttestedInference {
-		r = r.WithContext(domain.WithAttestedInference(r.Context()))
+		ctx = domain.WithAttestedInference(ctx)
 	}
+	r = r.WithContext(ctx)
 	r.Body = io.NopCloser(bytes.NewReader(envelope.Request))
 	r.ContentLength = int64(len(envelope.Request))
 	r.Header.Del("Content-Length")
