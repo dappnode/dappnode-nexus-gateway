@@ -13,10 +13,12 @@ import (
 
 // attestedStubProvider is a provider whose adapter verifies its upstream's
 // attestation, like the Tinfoil adapter. withoutProof models an adapter that
-// sends a request but returns no proof of the transport it used.
+// sends a request but returns no proof of the transport it used; enclaveHost
+// is the host its proof names.
 type attestedStubProvider struct {
 	stubProvider
 	withoutProof bool
+	enclaveHost  string
 }
 
 func (*attestedStubProvider) AttestedTransport() bool { return true }
@@ -25,7 +27,11 @@ func (p *attestedStubProvider) proof() *domain.TinfoilTransportProof {
 	if p.withoutProof {
 		return nil
 	}
-	return &domain.TinfoilTransportProof{Provider: "attested", Status: domain.ProofStatusVerified}
+	proof := &domain.TinfoilTransportProof{Provider: "attested", Status: domain.ProofStatusVerified}
+	if p.enclaveHost != "" {
+		proof.EnclaveHost = &p.enclaveHost
+	}
+	return proof
 }
 
 func (p *attestedStubProvider) Complete(ctx context.Context, raw []byte, model domain.PublicModel) ([]byte, *domain.TinfoilTransportProof, error) {

@@ -162,7 +162,11 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 			"provider", target.ProviderConfig.ProviderName, "pii_mode", authCtx.APIKey.PIIMode)
 	}
 
-	attempt := func(target domain.PublicModel) (*ProxyCall, error) {
+	// A confidential request gets, inside its encrypted response, where the
+	// enclave sent it; see domain.WithRouteDeclaration.
+	declarer := newRouteDeclarer(ctx, req, execReq)
+
+	attempt := func(target domain.PublicModel, fallback bool) (*ProxyCall, error) {
 		if err := s.validateRequest(endpoint, execReq, target); err != nil {
 			return nil, err
 		}
@@ -173,9 +177,13 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 			return nil, domain.ErrProviderUnavailable(target.ProviderConfig.ProviderName).WithMeta(
 				"fault", domain.FaultNexus, "cause", domain.CauseProviderNotRegistered)
 		}
-		if attested && !attestedTransport(provider) {
+		verified := attestedTransport(provider)
+		if attested && !verified {
 			return nil, domain.ErrAttestedInferenceUnavailable(execReq.PublicModelID).WithMeta(
 				"provider", target.ProviderConfig.ProviderName)
+		}
+		if err := declarer.check(target, verified); err != nil {
+			return nil, errRouteDeclaration(target, err)
 		}
 		upstreamStart := time.Now()
 		if !execReq.Stream {
@@ -197,6 +205,13 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 			if err != nil {
 				return nil, err
 			}
+			declaration, err := declarer.declare(target, verified, proof, fallback)
+			if err == nil && declaration != nil {
+				rewritten, err = addRouteDeclaration(rewritten, declaration)
+			}
+			if err != nil {
+				return nil, errRouteDeclaration(target, err)
+			}
 			o.proof = proof
 			finish(target, o)
 			return &ProxyCall{Model: target, Body: rewritten}, nil
@@ -210,8 +225,14 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 			resp.Body.Close()
 			return nil, errMissingTransportProof(target)
 		}
+		declaration, err := declarer.declare(target, verified, resp.Proof, fallback)
+		if err != nil {
+			resp.Body.Close()
+			return nil, errRouteDeclaration(target, err)
+		}
 		stream := newProxyStream(resp.Body, target.PublicModelID)
 		stream.proof = resp.Proof
+		stream.route = declaration
 		stream.hideUsage = !wantsUsage(raw)
 		stream.unmask = unmask(target)
 		// Nothing has reached the client yet: an upstream that fails before its
@@ -224,7 +245,7 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 		return &ProxyCall{Model: target, Stream: stream}, nil
 	}
 
-	call, err := attempt(model)
+	call, err := attempt(model, false)
 	executed := model
 	if err != nil && clientCtx.Err() == nil && shouldTryFallback(ctx, err, model.Fallback) &&
 		withProviderTarget(model, *model.Fallback).SupportsEndpoint(endpoint) &&
@@ -232,7 +253,7 @@ func (s *GenerateService) Proxy(ctx context.Context, endpoint string, raw []byte
 		executed = withProviderTarget(model, *model.Fallback)
 		s.logFallback(requestID, model, executed, sanitizeErrorWithPIIMapping(err, mapping))
 		metrics.RecordFallback(endpoint, model.PublicModelID, model.ProviderConfig.ProviderName, executed.ProviderConfig.ProviderName, err)
-		call, err = attempt(executed)
+		call, err = attempt(executed, true)
 	}
 	if err != nil {
 		defer stopLease()
@@ -475,6 +496,10 @@ type ProxyStream struct {
 	skipBlank bool
 	// unmask restores PII placeholders, for keys that mask.
 	unmask *unmasker
+	// route is the route declaration, added to the first event the client
+	// gets; routeSent records that it was.
+	route     []byte
+	routeSent bool
 
 	o       outcome
 	sawDone bool
@@ -575,7 +600,14 @@ func (p *ProxyStream) observe(raw []byte) ([][]byte, *chunk) {
 	if p.unmask != nil && len(c.Choices) > 0 {
 		data = p.unmask.event(data)
 	}
-	return [][]byte{append(append([]byte(nil), prefix...), rewriteModel(data, &c, p.public)...)}, &c
+	data = rewriteModel(data, &c, p.public)
+	if p.route != nil && !p.routeSent && !p.hides(&c) {
+		if declared, err := addRouteDeclaration(data, p.route); err == nil {
+			data = declared
+			p.routeSent = true
+		}
+	}
+	return [][]byte{append(append([]byte(nil), prefix...), data...)}, &c
 }
 
 // dropRepeatedRole removes a role the stream already sent for a choice, as
@@ -639,11 +671,17 @@ func (p *ProxyStream) keep(line []byte, c *chunk) bool {
 		return false
 	}
 	p.skipBlank = false
-	if p.hideUsage && c != nil && len(c.Choices) == 0 && c.Usage != nil && len(c.Error) == 0 {
+	if c != nil && p.hides(c) {
 		p.skipBlank = true
 		return false
 	}
 	return true
+}
+
+// hides reports whether an event is a usage-only one the client didn't ask
+// for.
+func (p *ProxyStream) hides(c *chunk) bool {
+	return p.hideUsage && len(c.Choices) == 0 && c.Usage != nil && len(c.Error) == 0
 }
 
 // Next returns the next line to send, without its newline. At the end it

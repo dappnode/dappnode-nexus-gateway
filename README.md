@@ -165,6 +165,39 @@ The field is inside the encrypted body, so nothing between the client and the
 enclave can add or remove it, and a Gateway that predates it rejects the
 envelope rather than ignoring it.
 
+Every successful confidential response declares where the enclave sent the
+request, in a top-level `nexus_route` object: in the JSON body, or in the
+first event of a stream.
+
+```json
+"nexus_route": {
+  "version": 1,
+  "request_id": "6f1c1d2e-8a51-4c6b-9a43-0d2f7f0b9b11",
+  "requested_model": "nexus/auto",
+  "model": "minimax/minimax-m2.7",
+  "router": "nexus/auto",
+  "provider": "novita",
+  "upstream_host": "api.novita.ai",
+  "upstream_model": "minimax/minimax-m2.7",
+  "fallback": false
+}
+```
+
+`request_id` repeats the envelope's. `model` is the public model that
+answered, `router` is set when a router chose it, and `fallback` when the
+model's fallback provider served the request. `upstream_host` is the host the
+request went to (for Tinfoil, the enclave the Gateway verified) and
+`upstream_model` the exact model name sent there; the response's own `model`
+field names the public model. Which provider and upstream model serve a public
+model is catalog data from Metering, outside the enclave's measurements. The
+declaration doesn't fix that mapping. It makes the mapping visible on every
+response. The response is encrypted to keys only the client and the enclave
+hold, so the attested code writes the declaration and nothing outside the
+enclave can change it. A provider's own `nexus_route` field is replaced. A
+request whose route can't be declared fails rather than answering without it.
+It declares where the request went, not what the provider ran: that needs the
+provider's own attestation, as with Tinfoil.
+
 PII masking covers conversation text, tool results, assistant reasoning, tool-call
 argument string values, and `user`. Tool definitions, names, IDs, schemas,
 metadata, provider options, and image/audio content are not scanned. Keep
