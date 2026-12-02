@@ -147,6 +147,13 @@ metrics on vsock port 9090, which the parent forwards to Prometheus; ordinary
 builds listen on `METRICS_PORT`. Metrics carry model, provider and error labels,
 never request content.
 
+A Nitro build has no Router and no PII masking. Both read prompts, and both run
+outside the enclave. The settings that would turn them on (`ROUTER_URL`,
+`PII_FILTER_ENABLED`, `PRESIDIO_ANALYZER_URL`) come from the secret bundle,
+which is not measured, so a Nitro build ignores them. Routers such as
+`nexus/auto` fail, and a key's PII mode masks nothing. The manifest declares
+no route to a Router, and the Router transport refuses every connection.
+
 A confidential request may set `"require_attested_inference": true` in its
 encrypted envelope, next to `schema_version`, `request_id`, `issued_at` and
 `request`. The enclave then lets only attested code read the prompt: itself

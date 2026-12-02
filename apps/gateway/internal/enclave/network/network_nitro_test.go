@@ -17,7 +17,6 @@ func TestConfigureEgressTransportsUseDedicatedVsockDialers(t *testing.T) {
 	}{
 		{name: "provider", configure: ConfigureProviderTransport},
 		{name: "metering", configure: ConfigureMeteringTransport},
-		{name: "router", configure: ConfigureRouterTransport},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -30,6 +29,21 @@ func TestConfigureEgressTransportsUseDedicatedVsockDialers(t *testing.T) {
 				t.Fatal("vsock dialer was not installed")
 			}
 		})
+	}
+}
+
+// The Router reads the prompts it routes and runs outside the enclave, so its
+// transport reaches nothing.
+func TestRouterTransportReachesNothing(t *testing.T) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	ConfigureRouterTransport(transport)
+	if transport.Proxy != nil {
+		t.Fatal("host-controlled HTTP proxy remained enabled")
+	}
+	conn, err := transport.DialContext(context.Background(), "tcp", "router.example:443")
+	if err == nil {
+		conn.Close()
+		t.Fatal("router transport opened a connection")
 	}
 }
 
