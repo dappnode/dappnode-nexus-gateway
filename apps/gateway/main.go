@@ -84,11 +84,11 @@ func main() {
 	authService := meteringClient
 	modelCatalog := meteringClient
 	tinfoilProofRepo := meteringClient
-	routerClient := routerclient.NewClient(routerURL, 5*time.Second)
+	routerClient := buildRouterClient(routerURL, profile.Enabled, zapLogger)
 	eurToUSDFallbackRate := envFloatOr("EUR_TO_USD_FALLBACK_RATE", 1.08)
 	fxProvider := fx.NewFrankfurter(2 * time.Second)
 
-	piiFilter, piiLang, piiFailOpen := buildPIIFilter(zapLogger)
+	piiFilter, piiLang, piiFailOpen := buildPIIFilter(zapLogger, profile.Enabled)
 
 	listModelsSvc := services.NewListModelsServiceWithRateProvider(modelCatalog, zapLogger, fxProvider, eurToUSDFallbackRate)
 	generateSvc := services.NewGenerateService(authService, modelCatalog, routerClient, providerRegistry, meteringClient, piiFilter, zapLogger)
@@ -227,11 +227,33 @@ func envFloatOr(key string, defaultVal float64) float64 {
 	return defaultVal
 }
 
+// buildRouterClient connects to the Router, which reads each prompt it routes.
+// The Router runs outside the enclave, so an enclave build has none, whatever
+// its settings: the enclave can't send a prompt to it, and routers such as
+// nexus/auto fail there. Without this, ROUTER_URL and a listener on the
+// parent, neither of them measured, would decide where prompts go.
+func buildRouterClient(routerURL string, enclave bool, log ports.Logger) ports.RouterClient {
+	if enclave {
+		log.Info("router disabled: it runs outside the enclave")
+		return nil
+	}
+	return routerclient.NewClient(routerURL, 5*time.Second)
+}
+
 // buildPIIFilter wires the Presidio adapter from environment variables.
 // PII_FILTER_ENABLED defaults to true; per-key pii_mode still decides whether
 // a request is masked. Setting it to "false" / "0" returns the noop filter so
 // masking becomes a no-op even for privacy-enabled keys.
-func buildPIIFilter(log *logger.ZapLogger) (ports.PIIFilter, string, bool) {
+//
+// The analyzer reads each prompt it masks, and it runs outside the enclave,
+// so an enclave build always uses the noop filter: PII_FILTER_ENABLED and
+// PRESIDIO_ANALYZER_URL come from the secret bundle, which is not measured,
+// and must not decide where prompts go.
+func buildPIIFilter(log ports.Logger, enclave bool) (ports.PIIFilter, string, bool) {
+	if enclave {
+		log.Info("pii filter disabled: the analyzer runs outside the enclave")
+		return presidio.NewNoopFilter(), "en", false
+	}
 	enabled := strings.ToLower(envOr("PII_FILTER_ENABLED", "true"))
 	if enabled == "false" || enabled == "0" || enabled == "no" {
 		log.Info("pii filter disabled")

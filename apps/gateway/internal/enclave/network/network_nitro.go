@@ -5,6 +5,7 @@ package network
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -41,9 +42,18 @@ func ConfigureMeteringTransport(transport *http.Transport) {
 	configureTransport(transport, profile.MeteringVsockPort)
 }
 
+// ConfigureRouterTransport fails every connection: the Router runs outside
+// the enclave and reads the prompts it routes, so no measured route leads to
+// it. An enclave build never creates a Router client; this keeps one that was
+// created by mistake from reaching anything.
 func ConfigureRouterTransport(transport *http.Transport) {
-	configureTransport(transport, profile.RouterVsockPort)
+	transport.Proxy = nil
+	transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errRouterOutsideEnclave
+	}
 }
+
+var errRouterOutsideEnclave = errors.New("the Router runs outside the enclave; no route leads to it")
 
 // ConfigureDefaultTransport routes package-level HTTP clients through the
 // measured provider allowlist. Tinfoil's verifier and EHBP client intentionally
